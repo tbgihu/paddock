@@ -1,0 +1,6 @@
+/build/
+/paddock
+.DS_Store
+# Every hidden folder but .github/: no tool keeps its state in a clone.
+.*/
+!.github/

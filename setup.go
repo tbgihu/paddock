@@ -766,10 +766,7 @@ func (s *setup) qemu(cfg *Config) error {
 	brew := "/opt/homebrew/bin/brew"
 	if !fileExists(brew) {
 		s.set("qemu", Working, "installing Homebrew, which provides QEMU")
-		cmd := exec.CommandContext(s.ctx, "/bin/bash", "-c",
-			`/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"`)
-		cmd.Env = append(os.Environ(), "NONINTERACTIVE=1")
-		if err := s.runLogged(cmd); err != nil {
+		if err := s.homebrew(); err != nil {
 			return fmt.Errorf("installing Homebrew: %w", err)
 		}
 	}
@@ -779,6 +776,26 @@ func (s *setup) qemu(cfg *Config) error {
 	}
 	s.set("qemu", Done, "installed")
 	return nil
+}
+
+// brewInstaller is Homebrew's own install script, at one commit and with the SHA-256 it
+// must have. It installs Homebrew's newest release, so an older script still does.
+var brewInstaller = tool{"https://raw.githubusercontent.com/Homebrew/install/d17e74230425aaad45f4c5da9c7d563744cb9b80/install.sh",
+	"1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b"}
+
+func (s *setup) homebrew() error {
+	dir, err := os.MkdirTemp("", "paddock-homebrew-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	script := filepath.Join(dir, "install.sh")
+	if err := download(s.ctx, brewInstaller.url, script, brewInstaller.sha256); err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(s.ctx, "/bin/bash", script)
+	cmd.Env = append(os.Environ(), "NONINTERACTIVE=1")
+	return s.runLogged(cmd)
 }
 
 func (s *setup) runLogged(cmd *exec.Cmd) error {

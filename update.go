@@ -82,7 +82,7 @@ func updateCmd() error {
 		return err
 	}
 	if sourceCommit == "" {
-		return errors.New("this Paddock was built without its commit, so it can't tell what is new: install it again with the line in the README")
+		return errors.New("this Paddock was built without its commit, so it can't tell what is new: install it again from a download you checked (README, Check the download first)")
 	}
 	ctx := context.Background()
 	src := source{api: apiURL, archives: codeload, signers: signersPath}
@@ -147,7 +147,7 @@ func (s source) verify(ctx context.Context, old, new string) (string, error) {
 		return "", untrusted("its history does not follow this one (not a fast-forward).")
 	}
 	if cmp.Total != len(cmp.Commits) || len(cmp.Commits) == 0 {
-		return "", untrusted("there are too many new commits to check at once. Install it again with the line in the README.")
+		return "", untrusted("there are too many new commits to check at once. Install it again from a download you checked (README, Check the download first).")
 	}
 	known := map[string]bool{old: true}
 	tree := ""

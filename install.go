@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -131,7 +132,10 @@ func install(ctx context.Context, o installOpts) error {
 			return err
 		}
 	}
-	if err := installTool(ctx, "openai/tart", "tart.tar.gz", "", func(dir string) error {
+	if err := installTool(ctx, prefix, tartTool, func(dir string) error {
+		if err := signedBy(filepath.Join(dir, "tart.app"), tartTeam); err != nil {
+			return err
+		}
 		_ = os.RemoveAll(prefix + "/tart.app")
 		if err := os.Rename(filepath.Join(dir, "tart.app"), prefix+"/tart.app"); err != nil {
 			return err
@@ -142,14 +146,14 @@ func install(ctx context.Context, o installOpts) error {
 		return fmt.Errorf("Tart: %w", err)
 	}
 	softnet := prefix + "/bin/softnet"
-	if err := installTool(ctx, "openai/softnet", "softnet.tar.gz", "", func(dir string) error {
+	if err := installTool(ctx, prefix, softnetTool, func(dir string) error {
 		return copyFile(filepath.Join(dir, "softnet"), softnet, 0o755)
 	}); err != nil {
 		return fmt.Errorf("Softnet: %w", err)
 	}
 	// The VPN-safe network's user-mode stack (relay.go), on every Mac: a VPN may come up
-	// at any time. A single binary, its checksums in the release's sha256sums.
-	if err := installTool(ctx, "containers/gvisor-tap-vsock", "gvproxy-darwin", "sha256sums", func(dir string) error {
+	// at any time.
+	if err := installTool(ctx, prefix, gvproxyTool, func(dir string) error {
 		return copyFile(filepath.Join(dir, "gvproxy-darwin"), prefix+"/bin/gvproxy", 0o755)
 	}); err != nil {
 		return fmt.Errorf("gvproxy: %w", err)
@@ -363,33 +367,35 @@ func writeConfig(o installOpts, uid, gid int) error {
 	return os.Rename(tmp, configPath) // whole: the service may be reading it
 }
 
-// installTool fetches owner/repo's newest release asset, checks it against the
-// release's published checksums (the asset sums, or GoReleaser's NAME_VERSION_checksums.txt
-// when sums is ""), and installs it with put, from a folder that holds the asset, unpacked
-// if it is a .tar.gz, unless that version is in place.
-func installTool(ctx context.Context, repo, asset, sums string, put func(dir string) error) error {
-	var rel struct {
-		Tag string `json:"tag_name"`
-	}
-	if err := getJSON(ctx, "https://api.github.com/repos/"+repo+"/releases/latest", &rel); err != nil {
-		return err
-	}
+// tool is a program Paddock installs from its publisher's releases: one file, at one
+// version, with the SHA-256 it must have. Both are part of Paddock's own signed source, so
+// whoever takes over a publisher's account can't change what a Mac installs.
+type tool struct{ url, sha256 string }
+
+// The tools every Mac gets. To move one to a newer version, take the SHA-256 from its
+// release's checksum file, compare it with the digest GitHub's API gives for the file (and,
+// for Tart and Softnet, with their Homebrew formulas), and change both here.
+var (
+	tartTool    = tool{"https://github.com/openai/tart/releases/download/2.43.0/tart.tar.gz", "5816bc7d7c292bea1255a0f6a394d3765b07fe776ed899cf8e8de4459a2c1411"}
+	softnetTool = tool{"https://github.com/openai/softnet/releases/download/0.26.0/softnet.tar.gz", "8469759f9cdfaaba52a150b629877985129308461702bc074c3ad7727837db82"}
+	gvproxyTool = tool{"https://github.com/containers/gvisor-tap-vsock/releases/download/v0.9.1/gvproxy-darwin", "25d14c07b1aa04a99ceca014be7fb723be045a8884320b59e5b14dbe58e1eff3"}
+)
+
+// tartTeam is the Apple developer team that signs Tart (Cirrus Labs, Inc.). Softnet and
+// gvproxy are signed by no team.
+const tartTeam = "9M2P8L4D89"
+
+// installTool downloads t, refuses it unless it has its SHA-256, and installs it with put,
+// from a folder that holds the file, unpacked if it is a .tar.gz. What is in place is
+// recorded under stamps, by address and SHA-256: exactly t is left alone, and anything
+// else, older or newer, is replaced by t, once.
+func installTool(ctx context.Context, stamps string, t tool, put func(dir string) error) error {
+	asset := path.Base(t.url)
 	name := strings.TrimSuffix(asset, ".tar.gz")
-	stamp := filepath.Join(prefix, "."+name+".version")
-	if old, _ := os.ReadFile(stamp); string(old) == rel.Tag {
+	stamp := filepath.Join(stamps, "."+name+".version")
+	want := t.url + " " + t.sha256
+	if have, _ := os.ReadFile(stamp); string(have) == want {
 		return nil
-	}
-	base := "https://github.com/" + repo + "/releases/download/" + rel.Tag + "/"
-	if sums == "" {
-		sums = name + "_" + strings.TrimPrefix(rel.Tag, "v") + "_checksums.txt"
-	}
-	var list bytes.Buffer
-	if err := fetch(ctx, base+sums, &list); err != nil {
-		return err
-	}
-	m := regexp.MustCompile(`(?m)^([0-9a-f]{64})\s+\*?` + regexp.QuoteMeta(asset) + `$`).FindStringSubmatch(list.String())
-	if m == nil {
-		return fmt.Errorf("release %s publishes no checksum for %s", rel.Tag, asset)
 	}
 	dir, err := os.MkdirTemp("", "paddock-")
 	if err != nil {
@@ -397,7 +403,7 @@ func installTool(ctx context.Context, repo, asset, sums string, put func(dir str
 	}
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, asset)
-	if err := download(ctx, base+asset, file, m[1]); err != nil {
+	if err := download(ctx, t.url, file, t.sha256); err != nil {
 		return err
 	}
 	if name != asset {
@@ -408,7 +414,19 @@ func installTool(ctx context.Context, repo, asset, sums string, put func(dir str
 	if err := put(dir); err != nil {
 		return err
 	}
-	return os.WriteFile(stamp, []byte(rel.Tag), 0o644)
+	return os.WriteFile(stamp, []byte(want), 0o644)
+}
+
+// signedBy refuses a program whose code signature is not whole, or not made with a
+// Developer ID of Apple's developer team.
+func signedBy(program, team string) error {
+	// Developer ID Application: TN3127, Inside Code Signing: Requirements.
+	req := `=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and ` +
+		`certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "` + team + `"`
+	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", "-R", req, program).CombinedOutput(); err != nil {
+		return fmt.Errorf("not signed by its developer (team %s): %s", team, bytes.TrimSpace(out))
+	}
+	return nil
 }
 
 func fetch(ctx context.Context, url string, w io.Writer) error {

@@ -20,7 +20,9 @@ goes to the Mac that would finish it soonest, or to GitHub's own runners while n
 - **Outbound only.** No webhooks and no open ports: every connection starts on the Mac.
 - **Jobs can't reach the owner:** not the owner's account, files or keychain, nor the local network or this Mac's
   services.
-- **Nothing unverified runs.** Every download is checked against its publisher's SHA-256, where one is published.
+- **Nothing unverified runs.** What Paddock installs to run on the Mac itself (Tart, Softnet, gvproxy, Homebrew's
+  installer) is pinned in its signed source, by version and SHA-256. Every other download is checked against its
+  publisher's SHA-256, where one is published.
 - **Each Mac stands alone.** It sizes itself, builds its own images and has its own GitHub App; adding or removing a
   Mac touches no other.
 - **Setup ends when CI works.** `paddock setup` returns once every image is ready, or names what failed; run again,
@@ -214,12 +216,13 @@ App's permissions, no job goes to GitHub. A pool with room makes no request for 
 
 ## Setup
 
-`install.sh` needs nothing a Mac doesn't ship with. It fetches the source at the newest commit and Go (checksum-verified,
-used once), builds `paddock`, and runs `paddock setup`, which:
+`install.sh` needs nothing a Mac doesn't ship with. It fetches the source at the newest commit and Go (one version,
+by its SHA-256, used once), builds `paddock`, and runs `paddock setup`, which:
 
 1. checks the Mac (Apple silicon, macOS 26, 150 GB free) and, once, whether it should run Windows;
 2. asks for the password once (`sudo -v`, kept fresh for the rest of setup);
-3. installs QEMU from Homebrew for Windows, and Homebrew too if missing;
+3. installs QEMU from Homebrew for Windows, and Homebrew too if missing, with Homebrew's own install script at a
+   pinned commit and SHA-256;
 4. creates the Mac's GitHub App through GitHub's manifest flow (`app.go`). A page on 127.0.0.1 posts the App's
    description to GitHub; the owner clicks Create and Install; GitHub redirects back with a one-time code that buys
    the App's ID and key. App names are global on GitHub, so each gets a random suffix. Setup makes one only for a
@@ -256,6 +259,13 @@ Progress is one line per step, redrawn in place on a terminal and printed once p
   until the new one is ready. A pull is skipped while it would leave less than `min_free_disk_gb` + 80 GB.
   Provisioning boots a VM too, so it borrows one of the platform's slots from the controller (`hold` on the control
   socket) for as long as it runs: macOS allows two macOS VMs at most, and jobs never meet a third.
+  The two tags move, on purpose: GitHub's hosted images change every week too, and an image fixed by its digest would
+  go without new tools and security fixes until a Paddock update named a new one. The cost is that whoever takes over
+  the images' publisher, or its place on the registry, chooses what runs in the VMs from the next Sunday on, and so
+  could read the code and secrets of the jobs there, or change what they build. It gets no further than a job
+  would: the VM is thrown away, and kept off this Mac and the local network (below). To fix an image instead, name
+  its digest in config.json: `"platforms": {"linux": {"image":
+  "ghcr.io/cirruslabs/ubuntu-runner-arm64@sha256:..."}}`. It then stays as it is until you change it.
 - **Windows,** alongside the pulls, when the Mac has Windows slots, an ISO and no image (`assets/windows`, about an
   hour, longer on a busy Mac):
   - Nothing is ever typed into the VM. The ISO's UEFI boot image asks to "Press any key to boot from CD or DVD",
@@ -394,7 +404,16 @@ The admission rule (`cpuRoom`, above) decides how many jobs start; it never ends
   source and refuses it unless its git tree is that commit's tree, and only then runs its `install.sh`. A refusal
   says `Update not installed: not signed by a trusted key.` (or why else), in its output and in setup's own log.
   The one-line installer trusts what GitHub serves for `main` at the time, as any download does; from then on,
-  only signed commits come in.
+  only signed commits come in. Running that line again would skip the check, so an update never suggests it: one it
+  can't check points to the README's way of checking a clone first.
+- **Pinned tools** (`install.go`). Tart, Softnet, which is setuid root, and gvproxy run on the Mac itself, so their
+  versions and SHA-256 are part of Paddock's source: a publisher's account in the wrong hands changes nothing on a
+  Mac, since a file that changed is refused and a new release is not looked for. New versions arrive with a signed
+  Paddock update, security fixes among them. Tart must also carry the signature of its developer's Apple team;
+  Softnet's and gvproxy's releases are signed by no team. `/opt/paddock/.<tool>.version` records the address and
+  SHA-256 of what is installed, and an install puts in place whatever differs from the pins, once. So a Mac that
+  had taken a newer release, from a Paddock that installed the newest, goes back to the pinned one at its next
+  update and stays there.
 - **The control socket** (`state/control.sock`, mode 660, group `staff`) takes only `available on|off`,
   `route REPO here|HOST|auto`, `pause`, `hold PLATFORM` (a slot for `maintain`), and `permissions`, which only reads.
 - **The pool's variables** say which Macs serve which repositories, how fast and how busy they are, the routes, and

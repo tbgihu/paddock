@@ -52,6 +52,9 @@ jobs:
    ```
    For the repositories of an organization, add ` - --org NAME` to the end of that line, with the organization's
    name on GitHub for `NAME`.
+
+   This runs what GitHub serves at that moment, unchecked: you trust GitHub, and whoever can push to this
+   repository. To check it first, see [Check the download first](#check-the-download-first).
 3. **Windows jobs too?** Answer `y` or `n`. You can add Windows later by running `paddock setup --windows`.
 4. **Your Mac password**, once. Press `↩` when done.
 5. **GitHub**, in the browser that opens: click **Create GitHub App**, then **Install**. Choose all repositories,
@@ -68,6 +71,26 @@ background, and `paddock setup` shows it again.
 To use it, change `runs-on:` in a workflow of a private repository to one of the lines above. A plain
 `runs-on: paddock-linux` works too, and keeps the jobs on your Macs whatever happens. For another Mac, run the same
 command on that Mac: it joins the pool.
+
+### Check the download first
+
+Every commit here is signed with the publisher's SSH key, whose public half is in
+[assets/allowed_signers](assets/allowed_signers). Instead of the line in step 2, with the Xcode Command Line Tools
+(`xcode-select --install`):
+
+```sh
+git clone https://github.com/tbgihu/paddock && cd paddock
+git -c gpg.format=ssh -c gpg.ssh.program=/usr/bin/ssh-keygen \
+  -c gpg.ssh.allowedSignersFile=assets/allowed_signers verify-commit HEAD
+```
+
+It says `Good "git" signature for` the publisher, `with ED25519 key
+SHA256:BQimLoxGkEGQ43vw/gy1z6TX3FuKwKIJUfS1+aW0ZuY`. Anything else: don't run it. Then `./install.sh` (with
+`--org NAME` for an organization) builds what you checked, and setup goes on from step 3.
+
+The key comes from the same place as the code, so someone who took over this GitHub account could replace both, and
+this page. A copy you already have settles it: on a Mac that has Paddock, put `/opt/paddock/allowed_signers`, the key
+pinned there when Paddock was first installed, in place of `assets/allowed_signers`.
 
 ## Use
 
@@ -128,8 +151,10 @@ Paddock starts again by itself. Before a planned restart, `sudo fdesetup authres
 
 Paddock talks only to GitHub, and to where it downloads its images and tools from: Cirrus Labs' images on GitHub's
 container registry, Tart, Softnet, gvproxy, GitHub's runner software, Go for the build, and, for Windows, Homebrew's
-QEMU, Microsoft and Fedora's virtio drivers. Everything it downloads is checked against its publisher's checksum,
-wherever the publisher gives one. It collects nothing and sends nothing anywhere else.
+QEMU, Microsoft and Fedora's virtio drivers. Tart, Softnet, gvproxy and Homebrew's installer are fixed in Paddock's
+signed source, by version and SHA-256, so new ones arrive only with a signed update. Everything else is checked
+against its publisher's checksum, wherever the publisher gives one. It collects nothing and sends nothing anywhere
+else. [SECURITY.md](SECURITY.md) says what each of them could do.
 
 `paddock update` installs only commits signed by the keys Paddock pinned on your Mac when you first installed it,
 kept where only an administrator can change them. Anything else it refuses, with `Update not installed: not signed

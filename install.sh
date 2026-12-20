@@ -3,13 +3,19 @@
 #
 #   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/tbgihu/paddock/main/install.sh)"
 #
+# That line trusts what GitHub serves at the time. The README says how to check the source's
+# signature first (Check the download first), and then run this from the clone.
+#
 # Needs nothing a Mac doesn't come with: no git, no developer tools. Go is fetched for
-# the build only (checksum-verified) and deleted afterwards. Run from a clone, it builds
+# the build only (one version, by its SHA-256) and deleted afterwards. Run from a clone, it builds
 # that clone instead; `paddock update` runs it from the source it has checked, and names
 # that source's commit in PADDOCK_COMMIT. Options are passed on to setup (--windows,
 # --no-windows, --org NAME).
 set -euo pipefail
 REPO=tbgihu/paddock
+# The Go that builds Paddock, named here so that a new one arrives only with a signed Paddock. Its hash is go.dev's.
+GO_VERSION=go1.27.5
+GO_SHA256=fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
 
 [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]] || { echo "Paddock needs a Mac with Apple silicon." >&2; exit 1; }
 [[ $EUID -ne 0 ]] || { echo "Run this as yourself, not with sudo: Paddock asks for your password when it needs it." >&2; exit 1; }
@@ -17,7 +23,7 @@ REPO=tbgihu/paddock
 work=$(mktemp -d)
 trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT
 say() { printf '\033[2m%s\033[0m\n' "$*"; }
-failed() { echo "Paddock couldn't be installed: the step above failed. Check this Mac's internet connection, then run the same line again." >&2; }
+failed() { echo "Paddock couldn't be installed: the step above failed. Check this Mac's internet connection, then run the same command again." >&2; }
 trap failed ERR
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]:-}")" 2>/dev/null && pwd || true)
@@ -35,18 +41,9 @@ else
 fi
 
 say "Fetching Go, to build it (used once, not installed)…"
-curl -fsSL 'https://go.dev/dl/?mode=json' -o "$work/go.json"
-file="" sum=""
-for i in $(seq 0 200); do
-  f=$(plutil -extract "0.files.$i.filename" raw -o - "$work/go.json" 2>/dev/null) || break
-  if [[ $f == *darwin-arm64.tar.gz ]]; then
-    file=$f sum=$(plutil -extract "0.files.$i.sha256" raw -o - "$work/go.json")
-    break
-  fi
-done
-[[ -n $file ]] || { echo "Couldn't find Go for this Mac on go.dev." >&2; exit 1; }
+file=$GO_VERSION.darwin-arm64.tar.gz
 curl -fsSL "https://go.dev/dl/$file" -o "$work/$file"
-echo "$sum  $work/$file" | shasum -a 256 -c - >/dev/null || { echo "Go's download didn't match its checksum." >&2; exit 1; }
+echo "$GO_SHA256  $work/$file" | shasum -a 256 -c - >/dev/null || { echo "Go's download isn't the one Paddock names." >&2; exit 1; }
 tar -xzf "$work/$file" -C "$work"
 
 say "Building Paddock…"

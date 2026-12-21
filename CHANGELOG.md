@@ -3,6 +3,13 @@
 All notable changes to Paddock are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2026-12-21
+
+### Fixed
+
+- An update on a Mac where Paddock's services are switched off (`launchctl disable`) no longer fails with "Bootstrap
+  failed: 5". It installs the new version and leaves them off.
+
 ## 2026-12-20
 
 ### Security

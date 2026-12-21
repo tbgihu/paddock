@@ -585,6 +585,12 @@ func (d daemon) render() []byte {
 	return b.Bytes()
 }
 
+// disabled reports whether launchd keeps the system daemon label switched off.
+func disabled(label string) bool {
+	out, _ := exec.Command("/bin/launchctl", "print-disabled", "system").Output()
+	return bytes.Contains(out, []byte(`"`+label+`" => disabled`))
+}
+
 func running(label string) bool {
 	out, _ := exec.Command("/bin/launchctl", "print", "system/"+label).Output()
 	return bytes.Contains(out, []byte("state = running"))
@@ -602,6 +608,11 @@ func installDaemon(d daemon, binChanged bool) error {
 	}
 	if d.Name == "maintain" && loaded && running(d.Label()) {
 		return nil
+	}
+	// Switched off on this Mac by its owner (`launchctl disable`): launchd would refuse to load
+	// it, so the new definition is put in place for when it is switched on again, and left off.
+	if disabled(d.Label()) {
+		return os.WriteFile(d.Path(), want, 0o644)
 	}
 	_ = exec.Command("/bin/launchctl", "bootout", "system/"+d.Label()).Run()
 	// bootout returns before the job is gone: launchd gives it up to its ExitTimeOut (a

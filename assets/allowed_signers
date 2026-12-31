@@ -1,0 +1,5 @@
+# The keys that may sign Paddock's commits, one per line: a label, then the public key, as
+# `ssh-keygen -Y verify` reads them (man ssh-keygen, ALLOWED SIGNERS). `paddock update`
+# installs only commits signed by one of these keys, as `paddock install` pinned them in
+# /opt/paddock, so a change here reaches a Mac only when Paddock is installed there again.
+163028380+tbgihu@users.noreply.github.com namespaces="git,file" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPIsY3EqQ9QRhteVDFEUIlm1G+BTcbo0izJFoUYau4et
